@@ -113,4 +113,29 @@ async function getMyDocuments(userId, role) {
     return documents;
 }
 
-module.exports = { issueDocument, revokeDocument, getMyDocuments };
+/**
+ * Получает документ для скачивания с проверкой прав доступа.
+ * HOLDER может скачать только свои документы, ISSUER — только выпущенные им.
+ */
+async function getDocumentForDownload(userId, role, documentId) {
+    const [docs] = await pool.query('SELECT * FROM documents WHERE id = ?', [documentId]);
+    if (docs.length === 0) throw new Error('Document not found');
+    
+    const doc = docs[0];
+
+    if (doc.status === 'REVOKED') {
+        throw new Error('Document is revoked and cannot be downloaded');
+    }
+    
+    // Проверка прав
+    if (role === 'HOLDER' && doc.holder_id !== userId) {
+        throw new Error('Access denied: you are not the holder of this document');
+    }
+    if (role === 'ISSUER' && doc.issuer_id !== userId) {
+        throw new Error('Access denied: you are not the issuer of this document');
+    }
+    
+    return doc;
+}
+
+module.exports = { issueDocument, revokeDocument, getMyDocuments, getDocumentForDownload };

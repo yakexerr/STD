@@ -215,5 +215,67 @@
     },
     "previousHash": "c2bd985af93bb6dae15f2642c1d5eb6567670ea7f24dc5c1359bb7bf10bde0a8",
     "hash": "c919a6f557a235761fbdac3de9cc6aadf0daebeae9ca8413c1f02ca7092c5765"
+  },
+  {
+    "index": 18,
+    "timestamp": "2026-12-06T15:37:55.284Z",
+    "type": "ISSUE",
+    "data": {
+      "documentId": "51",
+      "documentHash": "5b1350773fdc7d7ba2d3096b3ab2e7c9841681142d045c04915d3067bdba17bc",
+      "issuerId": "2",
+      "holderId": "3"
+    },
+    "previousHash": "c919a6f557a235761fbdac3de9cc6aadf0daebeae9ca8413c1f02ca7092c5765",
+    "hash": "ea18b1a31564b5ecee48cd9b525b09090ec7c25e8958e7cb2b01f715bab9543c"
+  },
+  {
+    "index": 19,
+    "timestamp": "2026-12-06T15:39:23.756Z",
+    "type": "ISSUE",
+    "data": {
+      "documentId": "53",
+      "documentHash": "4a8097656b39080669f335b5b11243ce33206538dd52ed7027d088040068e1a1",
+      "issuerId": "2",
+      "holderId": "5"
+    },
+    "previousHash": "ea18b1a31564b5ecee48cd9b525b09090ec7c25e8958e7cb2b01f715bab9543c",
+    "hash": "1b035034c38c49d1541afa727a0549c071099287287a21fad2cae8a73253fd31"
+  },
+  {
+    "index": 20,
+    "timestamp": "2026-12-06T15:40:02.073Z",
+    "type": "REVOKE",
+    "data": {
+      "documentId": "53"
+    },
+    "previousHash": "1b035034c38c49d1541afa727a0549c071099287287a21fad2cae8a73253fd31",
+    "hash": "1833700e066f2c319a7776daad84def46cbc31a5cddddb6bdcf247971efcdbd5"
+  },
+  {
+    "index": 21,
+    "timestamp": "2026-12-06T15:49:10.392Z",
+    "type": "ISSUE",
+    "data": {
+      "documentId": "54",
+      "documentHash": "5a78578c8fcc3d2b6caae2fd6ad0619069dacd396ddde9826f038343235d9265",
+      "issuerId": "2",
+      "holderId": "1"
+    },
+    "previousHash": "1833700e066f2c319a7776daad84def46cbc31a5cddddb6bdcf247971efcdbd5",
+    "hash": "7f49e465b400778a517d12a1f01b59292204f4b37bb01d3d8764ca27783c50fb"
+  },
+  {
+    "index": 22,
+    "timestamp": "2026-12-06T15:52:22.334Z",
+    "type": "ISSUE",
+    "data": {
+      "documentId": "55",
+      "documentHash": "3ed5e3126eab82e12ebe387c181ff94317215d4c2b8800482a6feef9b5c0a984",
+      "issuerId": "2",
+      "holderId": "1"
+    },
+    "previousHash": "7f49e465b400778a517d12a1f01b59292204f4b37bb01d3d8764ca27783c50fb",
+    "hash": "2a3f73fbf6a3be551c8f19dfdaf181722a1a3aba4715984f3b0745d08fbddf27"
   }
 ]

@@ -69,6 +69,8 @@ export default function AccountPage() {
             setSuccess('Документ успешно выпущен');
             setHolderEmail('');
             setFile(null);
+            // Сбрасываем значение input file, чтобы можно было выбрать тот же файл снова
+            document.getElementById('doc-file').value = '';
             loadData();
         } catch (err) {
             setError(err.response?.data?.error || 'Ошибка выпуска документа');
@@ -90,6 +92,32 @@ export default function AccountPage() {
             setError(err.response?.data?.error || 'Ошибка отзыва документа');
         }
     };
+
+    // --- НОВАЯ ФУНКЦИЯ СКАЧИВАНИЯ ---
+    const handleDownload = async (docId, docType) => {
+        setError('');
+        try {
+            const response = await api.documents.download(docId);
+            
+            // Создаем Blob из бинарных данных, которые прислал сервер
+            const url = window.URL.createObjectURL(new Blob([response.data]));
+            const link = document.createElement('a');
+            link.href = url;
+            
+            // Задаем имя скачиваемого файла
+            link.setAttribute('download', `document_${docId}_${docType}.pdf`);
+            
+            // Временная ссылка нужна для запуска скачивания
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            window.URL.revokeObjectURL(url);
+        } catch (err) {
+            console.error('Download error:', err);
+            setError('Ошибка при скачивании файла. Возможно, он был удален с сервера.');
+        }
+    };
+    // --------------------------------
 
     const handleLogout = () => {
         logout();
@@ -198,9 +226,12 @@ export default function AccountPage() {
                                             <td className="hash-cell" title={doc.document_hash}>
                                                 {doc.document_hash.substring(0, 8)}...{doc.document_hash.slice(-6)}
                                             </td>
+                                            
+                                            {/* ИСПРАВЛЕН БАГ С ВЛОЖЕННЫМ TD */}
                                             <td>
-                                                <td><span className={`status-badge status-${doc.status.toLowerCase()}`}>{doc.status}</span></td>
+                                                <span className={`status-badge status-${doc.status.toLowerCase()}`}>{doc.status}</span>
                                             </td>
+                                            
                                             <td>{new Date(doc.issued_at).toLocaleString('ru-RU')}</td>
                                             <td>
                                                 {doc.status === 'VALID' && (
@@ -245,17 +276,31 @@ export default function AccountPage() {
                                         <td>{doc.id}</td>
                                         <td>{doc.type === 'DIPLOMA' ? 'Диплом' : 'Сертификат'}</td>
                                         <td>{doc.issuer_id}</td>
-                                        <td className="hash-cell">{doc.document_hash}</td>
+                                        <td className="hash-cell" title={doc.document_hash}>{doc.document_hash}</td>
                                         <td>
                                             <span className={`status-${doc.status.toLowerCase()}`}>
                                                 {doc.status}
                                             </span>
                                         </td>
                                         <td>{new Date(doc.issued_at).toLocaleString('ru-RU')}</td>
-                                        <td>
-                                            <button className="btn btn-secondary btn-small">
-                                                Скачать
-                                            </button>
+                                                                                <td>
+                                            {/* Проверяем статус документа */}
+                                            {doc.status === 'VALID' ? (
+                                                <button 
+                                                    className="btn btn-secondary btn-small"
+                                                    onClick={() => handleDownload(doc.id, doc.type)}
+                                                >
+                                                    Скачать
+                                                </button>
+                                            ) : (
+                                                <button 
+                                                    className="btn btn-secondary btn-small"
+                                                    disabled
+                                                    style={{ opacity: 0.5, cursor: 'not-allowed' }}
+                                                >
+                                                    Недоступно
+                                                </button>
+                                            )}
                                         </td>
                                     </tr>
                                 ))}

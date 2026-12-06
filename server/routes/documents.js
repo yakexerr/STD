@@ -3,6 +3,9 @@ const { authenticateToken, requireRole } = require('../middleware/auth');
 const upload = require('../middleware/upload');
 const documentService = require('../services/documentService');
 const router = express.Router();
+const path = require('path');
+const fs = require('fs');
+const config = require('../config');
 
 router.post('/issue', upload.single('document'), authenticateToken, requireRole('ISSUER'), async (req, res) => {
     try {
@@ -51,6 +54,33 @@ router.get('/my', authenticateToken, async (req, res) => {
         const documents = await documentService.getMyDocuments(req.user.id, req.user.role);
         res.status(200).json({ documents });
     } catch (error) {
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+/**
+ * Скачивание файла документа.
+ * @route GET /api/documents/download/:id
+ */
+router.get('/download/:id', authenticateToken, async (req, res) => {
+    try {
+        const documentId = req.params.id;
+        const result = await documentService.getDocumentForDownload(req.user.id, req.user.role, documentId);
+        
+        // Формируем полный путь к файлу
+        const filePath = path.join(config.UPLOADS_DIR, result.file_name);
+        
+        // Проверяем, существует ли файл на диске
+        if (!fs.existsSync(filePath)) {
+            return res.status(404).json({ error: 'File not found on server disk' });
+        }
+
+        // Отдаем файл клиенту (браузер сам начнет скачивание)
+        res.download(filePath, `document_${result.id}_${result.type}.pdf`);
+    } catch (error) {
+        if (error.message.includes('not found') || error.message.includes('Access denied')) {
+            return res.status(403).json({ error: error.message });
+        }
         res.status(500).json({ error: 'Internal server error' });
     }
 });
