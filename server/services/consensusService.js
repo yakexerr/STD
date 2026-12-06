@@ -34,12 +34,11 @@ class ConsensusService {
     }
 
     // --- ЛОГИКА ЛИДЕРА ---
-    async initiateConsensus(type, data) {
+        async initiateConsensus(type, data) {
         if (this.role !== 'leader') throw new Error('Only leader can initiate consensus');
         
         const latest = this.blockchain.getLatestBlock();
         
-        // Создаем объект Block, чтобы правильно посчитать хеш
         const candidateBlock = new Block(
             latest.index + 1,
             new Date().toISOString(),
@@ -49,11 +48,32 @@ class ConsensusService {
         );
         const candidate = candidateBlock.toJSON();
 
+        // --- НОВАЯ ПРОВЕРКА 1: Бизнес-логика до начала голосования ---
+        try {
+            if (type === 'ISSUE') {
+                for (const b of this.blockchain.chain) {
+                    if (b.type === 'ISSUE' && (b.data.documentHash === data.documentHash || b.data.documentId === data.documentId)) {
+                        throw new Error('Document already exists in blockchain');
+                    }
+                }
+            } else if (type === 'REVOKE') {
+                let foundIssue = false, foundRevoke = false;
+                for (const b of this.blockchain.chain) {
+                    if (b.type === 'ISSUE' && b.data.documentId === data.documentId) foundIssue = true;
+                    if (b.type === 'REVOKE' && b.data.documentId === data.documentId) foundRevoke = true;
+                }
+                if (!foundIssue) throw new Error('Document not found');
+                if (foundRevoke) throw new Error('Document already revoked');
+            }
+        } catch (err) {
+            throw new Error(err.message); // Пробрасываем ошибку в documentService для ROLLBACK
+        }
+        // -------------------------------------------------------------
+
         this.savePendingState({ candidateBlock: candidate, votes: [this.nodeId], status: 'proposed' });
 
         console.log(`[consensus] Leader proposed block #${candidate.index}. Requesting votes...`);
         
-        // Собираем голоса
         const promises = this.peers.map(async (peer) => {
             try {
                 const res = await axios.post(`${peer}/api/internal/consensus/propose`, { block: candidate }, { 
@@ -70,14 +90,24 @@ class ConsensusService {
 
         await Promise.all(promises);
 
-        // Проверка кворума
         if (this.pendingState.votes.length >= this.quorum) {
             console.log(`[consensus] Quorum reached (${this.pendingState.votes.length}/${this.quorum}). Committing...`);
             
-            // Фиксируем у себя
-            this.blockchain.addExternalBlock(candidate);
-            
-            // Отправляем команду commit
+            // --- НОВАЯ ПРОВЕРКА 2: Если добавление упало, чистим pending у всех ---
+            try {
+                this.blockchain.addExternalBlock(candidate);
+            } catch (err) {
+                console.error(`[consensus] Failed to add block locally: ${err.message}`);
+                this.peers.forEach(peer => {
+                    axios.post(`${peer}/api/internal/consensus/abort`, { index: candidate.index }, {
+                        timeout: config.P2P_TIMEOUT_MS, headers: { 'x-network-token': config.NETWORK_TOKEN }
+                    }).catch(() => {});
+                });
+                this.clearPendingState();
+                throw err; // Пробрасываем ошибку наверх
+            }
+            // -------------------------------------------------------------------
+
             this.peers.forEach(peer => {
                 axios.post(`${peer}/api/internal/consensus/commit`, { block: candidate }, {
                     timeout: config.P2P_TIMEOUT_MS,
@@ -89,39 +119,50 @@ class ConsensusService {
             return { success: true, block: candidate };
         } else {
             console.warn(`[consensus] Quorum failed (${this.pendingState.votes.length}/${this.quorum}). Aborting.`);
-            
-            // РАССЫЛАЕМ КОМАНДУ ОТМЕНЫ ВСЕМ, КТО УСПЕЛ ПРОГОЛОСОВАТЬ
             this.peers.forEach(peer => {
                 axios.post(`${peer}/api/internal/consensus/abort`, { index: candidate.index }, {
-                    timeout: config.P2P_TIMEOUT_MS,
-                    headers: { 'x-network-token': config.NETWORK_TOKEN }
+                    timeout: config.P2P_TIMEOUT_MS, headers: { 'x-network-token': config.NETWORK_TOKEN }
                 }).catch(() => {});
             });
-
             this.clearPendingState();
             return { success: false, reason: 'Quorum not reached' };
         }
     }
 
     // --- ЛОГИКА ВАЛИДАТОРА ---
-        handleProposal(block) {
+    handleProposal(block) {
         if (this.role === 'leader') return { approved: false, reason: 'Leader cannot receive proposals' };
         
         try {
-            // 1. ПРОВЕРКА ЦЕЛОСТНОСТИ СВОЕЙ ЦЕПОЧКИ ПЕРЕД ГОЛОСОВАНИЕМ
             const integrity = this.blockchain.validateChain();
             if (!integrity.valid) {
                 throw new Error(`My local chain is tampered: ${integrity.error.reason}`);
             }
 
-            // 2. Защита от двух блоков на одну позицию
+            // --- НОВАЯ ПРОВЕРКА: Бизнес-правила ---
+            if (block.type === 'ISSUE') {
+                for (const b of this.blockchain.chain) {
+                    if (b.type === 'ISSUE' && (b.data.documentHash === block.data.documentHash || b.data.documentId === block.data.documentId)) {
+                        throw new Error('Duplicate document hash or ID');
+                    }
+                }
+            } else if (block.type === 'REVOKE') {
+                let foundIssue = false, foundRevoke = false;
+                for (const b of this.blockchain.chain) {
+                    if (b.type === 'ISSUE' && b.data.documentId === block.data.documentId) foundIssue = true;
+                    if (b.type === 'REVOKE' && b.data.documentId === block.data.documentId) foundRevoke = true;
+                }
+                if (!foundIssue) throw new Error('Document not found for revoke');
+                if (foundRevoke) throw new Error('Document already revoked');
+            }
+            // -------------------------------------
+
             if (this.pendingState.candidateBlock && this.pendingState.candidateBlock.index === block.index) {
                 if (this.pendingState.candidateBlock.hash !== block.hash) {
                     throw new Error('Conflict: another block proposed at this index');
                 }
             }
 
-            // 3. Базовая проверка стыковки
             const latest = this.blockchain.getLatestBlock();
             if (block.previousHash !== latest.hash) throw new Error('Prev hash mismatch');
             if (block.index !== latest.index + 1) throw new Error('Index mismatch');
