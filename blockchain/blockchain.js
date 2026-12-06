@@ -710,6 +710,47 @@ class Blockchain {
             chainLength: this.chain.length
         };
     }
+        /**
+     * Считает уникальный идентификатор цепочки на основе последовательности хэшей.
+     */
+    getChainFingerprint() {
+        const crypto = require('crypto');
+        const hashes = this.chain.map(block => block.hash);
+        return crypto.createHash('sha256').update(hashes.join(':')).digest('hex');
+    }
+
+    /**
+     * Полностью заменяет текущую цепочку на новую (с жесткой проверкой).
+     * @param {Array} newChainData - Массив блоков (сырые объекты).
+     * @param {boolean} force - Если true, заменяет цепочку, даже если она такой же длины.
+     */
+    replaceChain(newChainData, force = false) {
+        try {
+            if (!Array.isArray(newChainData)) return false;
+            const newChain = newChainData.map(b => new Block(b.index, b.timestamp, b.type, b.data, b.previousHash, b.hash));
+            
+            // Если новая цепочка не длиннее текущей (и мы не форсируем замену) - отклоняем
+            if (!force && newChain.length <= this.chain.length) return false;
+            
+            // Валидация всей новой цепочки
+            for (let i = 0; i < newChain.length; i++) {
+                const current = newChain[i];
+                if (current.hash !== current.calculateHash()) return false;
+                if (i > 0) {
+                    if (current.previousHash !== newChain[i-1].hash) return false;
+                    if (current.index !== newChain[i-1].index + 1) return false;
+                } else {
+                    if (current.previousHash !== '0') return false; // Проверка генезиса
+                }
+            }
+            
+            this.chain = newChain;
+            this.save();
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
 }
 
 module.exports = { Block, Blockchain };
