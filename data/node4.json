@@ -192,5 +192,28 @@
     },
     "previousHash": "312a590af586caf6ef702c7e812c876b057468e5c2c95d637cb20c9c247ce1a1",
     "hash": "fda0f3b27d19675573927b52e29c83d64015721be834325e63d6f89f0b71457a"
+  },
+  {
+    "index": 16,
+    "timestamp": "2026-12-06T15:23:49.951Z",
+    "type": "REVOKE",
+    "data": {
+      "documentId": "32"
+    },
+    "previousHash": "fda0f3b27d19675573927b52e29c83d64015721be834325e63d6f89f0b71457a",
+    "hash": "c2bd985af93bb6dae15f2642c1d5eb6567670ea7f24dc5c1359bb7bf10bde0a8"
+  },
+  {
+    "index": 17,
+    "timestamp": "2026-12-06T15:25:13.528Z",
+    "type": "ISSUE",
+    "data": {
+      "documentId": "50",
+      "documentHash": "1f77837d6802504ed6298fdd567b5dda64e55e96cc3c284fc9171c6620cc9083",
+      "issuerId": "2",
+      "holderId": "3"
+    },
+    "previousHash": "c2bd985af93bb6dae15f2642c1d5eb6567670ea7f24dc5c1359bb7bf10bde0a8",
+    "hash": "c919a6f557a235761fbdac3de9cc6aadf0daebeae9ca8413c1f02ca7092c5765"
   }
 ]
