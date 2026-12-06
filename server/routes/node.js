@@ -2,33 +2,8 @@
 
 const express = require('express');
 const config = require('../config');
-const p2pService = require('../services/p2pService');
 
 const router = express.Router();
-
-// Маппинг кодов ошибок ядра на HTTP-статусы по контракту §3.4
-const ERROR_STATUS_MAP = {
-    LOCAL_CHAIN_TAMPERED: 503,
-    INVALID_FORMAT: 400,
-    INVALID_TYPE: 422,
-    INVALID_HASH: 422,
-    BLOCK_CONFLICT: 409,
-    CHAIN_GAP: 409,
-    PREV_HASH_MISMATCH: 422,
-    DUPLICATE_DOCUMENT: 422,
-    DOCUMENT_NOT_FOUND: 422,
-    ALREADY_REVOKED: 422
-};
-
-function sendP2PError(res, status, code, message, details = {}) {
-    return res.status(status).json({
-        error: {
-            code,
-            message,
-            details
-        }
-    });
-}
 
 // Middleware проверки X-Network-Token
 function verifyNetworkToken(req, res, next) {
@@ -37,7 +12,7 @@ function verifyNetworkToken(req, res, next) {
     }
     const token = req.headers['x-network-token'];
     if (!token || token !== config.NETWORK_TOKEN) {
-        return sendP2PError(res, 401, 'UNAUTHORIZED', 'Invalid or missing X-Network-Token header');
+        return res.status(401).json({ error: 'Invalid or missing X-Network-Token header' });
     }
     next();
 }
@@ -46,6 +21,7 @@ router.use(verifyNetworkToken);
 
 /**
  * GET /api/node/info
+ * Возвращает статус ноды (используется для /api/status на фронтенде)
  */
 router.get('/info', (req, res) => {
     const blockchain = req.app.get('blockchain');
@@ -71,6 +47,7 @@ router.get('/info', (req, res) => {
 
 /**
  * GET /api/node/blocks?fromIndex=&limit=
+ * Отдает блоки (используется для синхронизации и ручной проверки)
  */
 router.get('/blocks', (req, res) => {
     const blockchain = req.app.get('blockchain');
@@ -78,9 +55,7 @@ router.get('/blocks', (req, res) => {
     let fromIndex = 0;
     if (req.query.fromIndex !== undefined) {
         if (!/^\d+$/.test(String(req.query.fromIndex))) {
-            return sendP2PError(res, 400, 'INVALID_PARAMS', 'fromIndex must be an integer >= 0', {
-                param: 'fromIndex'
-            });
+            return res.status(400).json({ error: 'fromIndex must be an integer >= 0' });
         }
         fromIndex = Number(req.query.fromIndex);
     }
@@ -88,15 +63,11 @@ router.get('/blocks', (req, res) => {
     let limit = 100;
     if (req.query.limit !== undefined) {
         if (!/^\d+$/.test(String(req.query.limit))) {
-            return sendP2PError(res, 400, 'INVALID_PARAMS', 'limit must be an integer between 1 and 1000', {
-                param: 'limit'
-            });
+            return res.status(400).json({ error: 'limit must be an integer' });
         }
         limit = Number(req.query.limit);
         if (limit < 1 || limit > 1000) {
-            return sendP2PError(res, 400, 'INVALID_PARAMS', 'limit must be between 1 and 1000', {
-                param: 'limit'
-            });
+            return res.status(400).json({ error: 'limit must be between 1 and 1000' });
         }
     }
 
@@ -113,79 +84,26 @@ router.get('/blocks', (req, res) => {
 
 /**
  * GET /api/node/blocks/:index
+ * Отдает конкретный блок по индексу
  */
 router.get('/blocks/:index', (req, res) => {
     const blockchain = req.app.get('blockchain');
     const rawIndex = req.params.index;
 
     if (!/^\d+$/.test(rawIndex)) {
-        return sendP2PError(res, 400, 'INVALID_PARAMS', 'Block index must be a non-negative integer', {
-            param: 'index'
-        });
+        return res.status(400).json({ error: 'Block index must be a non-negative integer' });
     }
 
     const index = Number(rawIndex);
     const chainLength = blockchain.getChainLength();
 
     if (index < 0 || index >= chainLength) {
-        return sendP2PError(res, 404, 'BLOCK_NOT_FOUND', `Block #${index} not found`, {
-            index,
-            chainLength
-        });
+        return res.status(404).json({ error: `Block #${index} not found` });
     }
 
     res.status(200).json({
         block: blockchain.chain[index].toJSON()
     });
-});
-
-/**
- * POST /api/node/blocks
- */
-router.post('/blocks', (req, res) => {
-    const blockchain = req.app.get('blockchain');
-
-    if (!req.body || typeof req.body !== 'object' || !('block' in req.body)) {
-        return sendP2PError(res, 400, 'INVALID_FORMAT', 'Request body must contain "block" field', {
-            field: 'block',
-            problem: 'missing block wrapper'
-        });
-    }
-
-    try {
-        const result = blockchain.addExternalBlock(req.body.block);
-        if (result.accepted) {
-            return res.status(201).json(result);
-        }
-        return res.status(200).json(result);
-    } catch (err) {
-        const status = ERROR_STATUS_MAP[err.code] || 500;
-        const code = err.code || 'INTERNAL_ERROR';
-        return sendP2PError(res, status, code, err.message, err.details || {});
-    }
-});
-
-/**
- * POST /api/node/sync
- */
-router.post('/sync', async (req, res) => {
-    const blockchain = req.app.get('blockchain');
-    const { peerUrl } = req.body || {};
-
-    if (peerUrl !== undefined) {
-        if (typeof peerUrl !== 'string' || !/^https?:\/\/.+/.test(peerUrl.trim())) {
-            return sendP2PError(res, 400, 'INVALID_PARAMS', 'peerUrl must be a valid http(s) URL', {
-                field: 'peerUrl'
-            });
-        }
-    }
-
-    try {
-        const syncResult = await p2pService.syncPeers(blockchain, peerUrl ? peerUrl.trim() : null);
-        return res.status(200).json(syncResult);
-    } catch (err) {
-        return sendP2PError(res, 500, 'INTERNAL_ERROR', err.message);
-    }
 });
 
 module.exports = router;
