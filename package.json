@@ -5,6 +5,8 @@
   },
   "scripts": {
     "start": "node server/server.js",
+    "start:node1": "node --env-file=.env.node1 server/server.js",
+    "start:node2": "node --env-file=.env.node2 server/server.js",
     "test": "jest"
   },
   "dependencies": {

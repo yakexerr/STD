@@ -1,0 +1,7 @@
+{
+  "nodeId": "node-3",
+  "role": "validator",
+  "port": 6003,
+  "quorum": 2,
+  "leaderUrl": "http://localhost:6001"
+}

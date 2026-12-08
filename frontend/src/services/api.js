@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const API_BASE_URL = 'http://localhost:5000/api';
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:6001/api';
 
 /**
  * Axios instance с настроенными интерцепторами для работы с API.
@@ -96,7 +96,19 @@ const api = {
          * @returns {Promise} Список документов.
          */
         getMy: () => 
-            apiInstance.get('/documents/my')
+            apiInstance.get('/documents/my'),
+
+        /**
+         * Скачивание файла документа.
+         * @param {number} id - ID документа.
+         * @returns {Promise} Blob с файлом.
+         */
+        download: (id) => 
+            apiInstance.get(`/documents/download/${id}`, {
+                responseType: 'blob' // <--- ВАЖНО: говорим axios, что это файл, а не JSON
+        }),
+
+        
     },
 
     validation: {

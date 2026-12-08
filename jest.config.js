@@ -9,6 +9,7 @@ module.exports = {
         'server/**/*.js',
         '!server/server.js',
         '!server/db.js',
+        '!server/start_network.js',
         '!server/node_modules/**'
     ]
 };

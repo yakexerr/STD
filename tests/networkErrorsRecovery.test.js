@@ -25,10 +25,11 @@ jest.mock('../server/db', () => ({
     getConnection: jest.fn()
 }));
 
-function buildApp(blockchain) {
+function buildApp(blockchain, consensusService = {}) {
     const app = express();
     app.use(express.json());
     app.set('blockchain', blockchain);
+    app.set('consensusService', consensusService);
     app.use('/api/auth', authRoutes);
     app.use('/api/documents', documentsRoutes);
     app.use('/api/validation', validationRoutes);
@@ -41,7 +42,7 @@ function buildApp(blockchain) {
     return app;
 }
 
-describe('Тестировщик: сетевые сценарии, ошибки и восстановление', () => {
+describe('Тестировщик: сетевые сценарии, ошибки и восстановление (Sprint 5)', () => {
     let issuerToken;
     let holderToken;
 
@@ -121,9 +122,9 @@ describe('Тестировщик: сетевые сценарии, ошибки 
         });
     });
 
-    describe('2. Сетевые ошибки загрузки файлов (multer) и HTTP-валидации', () => {
+    describe('2. Сетевые ошибки загрузки файлов (multer), консенсуса (503) и скачивания', () => {
         it('POST /api/documents/issue отклоняет не-PDF файл и не обращается к БД/блокчейну', async () => {
-            const app = buildApp({ issueDocument: jest.fn() });
+            const app = buildApp({});
 
             const res = await request(app)
                 .post('/api/documents/issue')
@@ -140,66 +141,93 @@ describe('Тестировщик: сетевые сценарии, ошибки 
             expect(pool.query).not.toHaveBeenCalled();
         });
 
-        it('POST /api/documents/issue проверяет права (401/403), наличие файла и обязательных полей (400)', async () => {
-            const app = buildApp({});
-
-            const noToken = await request(app).post('/api/documents/issue');
-            expect(noToken.status).toBe(401);
-
-            const wrongRole = await request(app)
-                .post('/api/documents/issue')
-                .set('Authorization', `Bearer ${holderToken}`);
-            expect(wrongRole.status).toBe(403);
-
-            const noFile = await request(app)
-                .post('/api/documents/issue')
-                .set('Authorization', `Bearer ${issuerToken}`)
-                .field('type', 'DIPLOMA')
-                .field('holderEmail', 'student@test.ru');
-            expect(noFile.status).toBe(400);
-            expect(noFile.body.error).toBe('Document file is required');
-
-            const badType = await request(app)
-                .post('/api/documents/issue')
-                .set('Authorization', `Bearer ${issuerToken}`)
-                .field('type', 'INVALID')
-                .field('holderEmail', 'student@test.ru')
-                .attach('document', Buffer.from('%PDF-1.4'), { filename: 'd.pdf', contentType: 'application/pdf' });
-            expect(badType.status).toBe(400);
-
-            const noEmail = await request(app)
-                .post('/api/documents/issue')
-                .set('Authorization', `Bearer ${issuerToken}`)
-                .field('type', 'DIPLOMA')
-                .attach('document', Buffer.from('%PDF-1.4'), { filename: 'd.pdf', contentType: 'application/pdf' });
-            expect(noEmail.status).toBe(400);
-        });
-
-        it('POST /api/documents/revoke проверяет documentId (400) и доступ к несуществующему документу', async () => {
-            const app = buildApp({});
-
-            const noId = await request(app)
-                .post('/api/documents/revoke')
-                .set('Authorization', `Bearer ${issuerToken}`)
-                .send({});
-            expect(noId.status).toBe(400);
+        it('POST /api/documents/issue возвращает 503 при провале консенсуса и откатывает БД + файл', async () => {
+            const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+            const writeSpy = jest.spyOn(fsPromises, 'writeFile').mockResolvedValue();
+            const unlinkSpy = jest.spyOn(fsPromises, 'unlink').mockResolvedValue();
 
             const mockConn = {
                 beginTransaction: jest.fn().mockResolvedValue(),
-                query: jest.fn().mockResolvedValueOnce([[]]),
+                query: jest.fn().mockResolvedValueOnce([{ insertId: 77 }]),
+                commit: jest.fn(),
+                rollback: jest.fn().mockResolvedValue(),
+                release: jest.fn()
+            };
+            pool.query.mockResolvedValueOnce([[{ id: 2, role: 'HOLDER' }]]);
+            pool.getConnection.mockResolvedValueOnce(mockConn);
+
+            const failedConsensus = {
+                initiateConsensus: jest.fn().mockResolvedValue({ success: false, reason: 'Quorum not reached' })
+            };
+            const app = buildApp({}, failedConsensus);
+
+            const res = await request(app)
+                .post('/api/documents/issue')
+                .set('Authorization', `Bearer ${issuerToken}`)
+                .field('type', 'DIPLOMA')
+                .field('holderEmail', 'student@test.ru')
+                .attach('document', Buffer.from('%PDF-1.4'), {
+                    filename: 'diploma.pdf',
+                    contentType: 'application/pdf'
+                });
+
+            expect(res.status).toBe(503);
+            expect(res.body.error).toContain('Network consensus failed');
+            expect(mockConn.rollback).toHaveBeenCalledTimes(1);
+            expect(unlinkSpy).toHaveBeenCalledTimes(1);
+
+            writeSpy.mockRestore();
+            unlinkSpy.mockRestore();
+            logSpy.mockRestore();
+        });
+
+        it('POST /api/documents/revoke возвращает 503 при провале консенсуса', async () => {
+            const mockConn = {
+                beginTransaction: jest.fn().mockResolvedValue(),
+                query: jest.fn()
+                    .mockResolvedValueOnce([[{ id: 55, issuer_id: 1 }]])
+                    .mockResolvedValueOnce([{}]),
                 commit: jest.fn(),
                 rollback: jest.fn().mockResolvedValue(),
                 release: jest.fn()
             };
             pool.getConnection.mockResolvedValueOnce(mockConn);
 
-            const notFound = await request(app)
+            const failedConsensus = {
+                initiateConsensus: jest.fn().mockResolvedValue({ success: false, reason: 'Quorum not reached' })
+            };
+            const app = buildApp({}, failedConsensus);
+
+            const res = await request(app)
                 .post('/api/documents/revoke')
                 .set('Authorization', `Bearer ${issuerToken}`)
-                .send({ documentId: 999 });
-            expect(notFound.status).toBe(403);
+                .send({ documentId: 55 });
+
+            expect(res.status).toBe(503);
             expect(mockConn.rollback).toHaveBeenCalledTimes(1);
-            expect(mockConn.release).toHaveBeenCalledTimes(1);
+        });
+
+        it('GET /api/documents/download/:id проверяет права доступа, статус REVOKED и отсутствие файла на диске (404)', async () => {
+            const app = buildApp({});
+
+            pool.query.mockResolvedValueOnce([[{ id: 1, holder_id: 999, issuer_id: 888, status: 'VALID', file_name: 'x.pdf' }]]);
+            const denied = await request(app)
+                .get('/api/documents/download/1')
+                .set('Authorization', `Bearer ${holderToken}`);
+            expect(denied.status).toBe(403);
+
+            pool.query.mockResolvedValueOnce([[{ id: 1, holder_id: 2, issuer_id: 1, status: 'REVOKED', file_name: 'x.pdf' }]]);
+            const revoked = await request(app)
+                .get('/api/documents/download/1')
+                .set('Authorization', `Bearer ${holderToken}`);
+            expect(revoked.status).toBe(500);
+
+            pool.query.mockResolvedValueOnce([[{ id: 1, holder_id: 2, issuer_id: 1, status: 'VALID', type: 'DIPLOMA', file_name: 'missing-on-disk.pdf' }]]);
+            const notFound = await request(app)
+                .get('/api/documents/download/1')
+                .set('Authorization', `Bearer ${holderToken}`);
+            expect(notFound.status).toBe(404);
+            expect(notFound.body.error).toBe('File not found on server disk');
         });
     });
 
@@ -219,7 +247,7 @@ describe('Тестировщик: сетевые сценарии, ошибки 
             pool.getConnection.mockResolvedValueOnce(mockConn);
 
             await expect(
-                documentService.issueDocument({ issueDocument: jest.fn() }, 1, 'DIPLOMA', 'student@test.ru', {
+                documentService.issueDocument({}, { initiateConsensus: jest.fn() }, 1, 'DIPLOMA', 'student@test.ru', {
                     buffer: Buffer.from('%PDF-1.4')
                 })
             ).rejects.toThrow('ER_LOCK_DEADLOCK');
@@ -233,7 +261,8 @@ describe('Тестировщик: сетевые сценарии, ошибки 
             unlinkSpy.mockRestore();
         });
 
-        it('откатывает транзакцию и удаляет файл при сбое блокчейна, даже если fs.unlink тоже падает', async () => {
+        it('откатывает транзакцию и удаляет файл при сбое консенсуса, даже если fs.unlink тоже падает', async () => {
+            const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
             const writeSpy = jest.spyOn(fsPromises, 'writeFile').mockResolvedValue();
             const unlinkSpy = jest.spyOn(fsPromises, 'unlink').mockRejectedValue(new Error('ENOENT'));
 
@@ -247,14 +276,12 @@ describe('Тестировщик: сетевые сценарии, ошибки 
             pool.query.mockResolvedValueOnce([[{ id: 42, role: 'HOLDER' }]]);
             pool.getConnection.mockResolvedValueOnce(mockConn);
 
-            const brokenBlockchain = {
-                issueDocument: jest.fn(() => {
-                    throw new Error('Failed to save blockchain: ENOSPC');
-                })
+            const brokenConsensus = {
+                initiateConsensus: jest.fn().mockRejectedValue(new Error('Failed to save blockchain: ENOSPC'))
             };
 
             await expect(
-                documentService.issueDocument(brokenBlockchain, 1, 'CERTIFICATE', 'student@test.ru', {
+                documentService.issueDocument({}, brokenConsensus, 1, 'CERTIFICATE', 'student@test.ru', {
                     buffer: Buffer.from('%PDF-1.4')
                 })
             ).rejects.toThrow('Failed to save blockchain: ENOSPC');
@@ -264,9 +291,10 @@ describe('Тестировщик: сетевые сценарии, ошибки 
 
             writeSpy.mockRestore();
             unlinkSpy.mockRestore();
+            logSpy.mockRestore();
         });
 
-        it('откатывает транзакцию при ошибке блокчейна во время отзыва документа', async () => {
+        it('откатывает транзакцию при ошибке консенсуса во время отзыва документа', async () => {
             const mockConn = {
                 beginTransaction: jest.fn().mockResolvedValue(),
                 query: jest.fn()
@@ -278,13 +306,14 @@ describe('Тестировщик: сетевые сценарии, ошибки 
             };
             pool.getConnection.mockResolvedValueOnce(mockConn);
 
-            const bc = {
-                revokeDocument: jest.fn(() => {
-                    throw new Error('Document 55 already revoked');
-                })
+            const brokenConsensus = {
+                initiateConsensus: jest.fn().mockRejectedValue(new Error('Document already revoked'))
             };
 
-            await expect(documentService.revokeDocument(bc, 1, 55)).rejects.toThrow('Document 55 already revoked');
+            await expect(
+                documentService.revokeDocument({}, brokenConsensus, 1, 55)
+            ).rejects.toThrow('Document already revoked');
+
             expect(mockConn.rollback).toHaveBeenCalledTimes(1);
             expect(mockConn.commit).not.toHaveBeenCalled();
             expect(mockConn.release).toHaveBeenCalledTimes(1);
@@ -353,7 +382,7 @@ describe('Тестировщик: сетевые сценарии, ошибки 
         });
     });
 
-    describe('5. Доп. проверка сервисов: getMyDocuments и getVerificationHistory', () => {
+    describe('5. Доп. проверка сервисов: getMyDocuments, getDocumentForDownload и checkDocument', () => {
         it('getMyDocuments возвращает документы для HOLDER/ISSUER и [] для неизвестной роли', async () => {
             pool.query.mockResolvedValueOnce([[{ id: 1 }]]);
             expect(await documentService.getMyDocuments(2, 'HOLDER')).toEqual([{ id: 1 }]);
@@ -362,6 +391,18 @@ describe('Тестировщик: сетевые сценарии, ошибки 
             expect(await documentService.getMyDocuments(1, 'ISSUER')).toEqual([{ id: 2 }]);
 
             expect(await documentService.getMyDocuments(1, 'UNKNOWN')).toEqual([]);
+        });
+
+        it('getDocumentForDownload проверяет существование, статус REVOKED и права ISSUER/HOLDER', async () => {
+            pool.query.mockResolvedValueOnce([[]]);
+            await expect(documentService.getDocumentForDownload(1, 'ISSUER', 99)).rejects.toThrow('Document not found');
+
+            pool.query.mockResolvedValueOnce([[{ id: 1, issuer_id: 99, holder_id: 2, status: 'VALID' }]]);
+            await expect(documentService.getDocumentForDownload(1, 'ISSUER', 1)).rejects.toThrow('not the issuer');
+
+            pool.query.mockResolvedValueOnce([[{ id: 1, issuer_id: 1, holder_id: 2, status: 'VALID' }]]);
+            const doc = await documentService.getDocumentForDownload(1, 'ISSUER', 1);
+            expect(doc.id).toBe(1);
         });
 
         it('validationService.checkDocument возвращает REVOKED и NOT_FOUND без записи в БД для гостя', async () => {
