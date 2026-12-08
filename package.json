@@ -5,9 +5,11 @@
   },
   "scripts": {
     "start": "node server/server.js",
+    "postinstall": "npm --prefix server install && npm --prefix frontend install",
     "start:node1": "node --env-file=.env.node1 server/server.js",
     "start:node2": "node --env-file=.env.node2 server/server.js",
-    "test": "jest"
+    "test": "jest",
+    "test:all": "jest && npm --prefix frontend test"
   },
   "dependencies": {
     "dotenv": "^18.0.8",

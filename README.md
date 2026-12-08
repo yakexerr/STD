@@ -19,10 +19,19 @@
   * `ADR-0003`: Выбор реляционной СУБД для Off-chain хранилища (MySQL).
 
 ## Запуск тестов
-```
+### Backend
+``` 
 node ./node_modules/jest/bin/jest.js --coverage
 ```
 
+### Frontend
+```
+npm --prefix frontend test
+```
+
+```
+npm run test:all
+```
 ## 📂 Навигация по репозиторию
 *   [Канбан-доска (Задачи)](https://github.com/users/yakexerr/projects/4)
 *   [Правила разработки (CONTRIBUTING.md)](CONTRIBUTING.md)
@@ -60,4 +69,11 @@ node ./node_modules/jest/bin/jest.js --coverage
 * **Тестировщик:** Арсений, Риналь
 * **Разработчик:** Дмитрий
 * **Инженер-консультант:** ИИ-ассистент ([Qwen](https://chat.qwen.ai/s/59518692-6e39-494a-a420-1d12031813a2))
+
+
+### Спринт 5
+* **Архитектор:** Сергей, Ильдан
+* **Аналитик:** Ильдан
+* **Тестировщик:** Арсений, Дмитрий, ([Gemini](https://ai.studio/apps/80a3be6a-6db1-4592-9a9a-6b93a00603da))
+* **Разработчик:** Риналь
 

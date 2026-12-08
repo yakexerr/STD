@@ -1,6 +1,6 @@
 'use strict';
 
-const { Blockchain, Block } = require('../blockchain');
+const { Blockchain, Block } = require('../blockchain/blockchain');
 const fs = require('fs');
 
 // Мокаем fs, чтобы тесты не создавали реальный файл blockchain.json на диске

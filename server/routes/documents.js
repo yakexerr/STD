@@ -43,7 +43,7 @@ router.post('/revoke', authenticateToken, requireRole('ISSUER'), async (req, res
         const result = await documentService.revokeDocument(blockchain, consensusService, req.user.id, documentId);
         res.status(200).json(result);
     } catch (error) {
-        if (error.message.includes('not found') || error.message.includes('not authorized')) return res.status(403).json({ error: error.message });
+        if (error.message.includes('not found') || error.message.toLowerCase().includes('not authorized')) return res.status(403).json({ error: error.message });
         if (error.message.includes('Consensus failed')) return res.status(503).json({ error: 'Network consensus failed.' });
         res.status(500).json({ error: 'Internal server error' });
     }
@@ -78,7 +78,7 @@ router.get('/download/:id', authenticateToken, async (req, res) => {
         // Отдаем файл клиенту (браузер сам начнет скачивание)
         res.download(filePath, `document_${result.id}_${result.type}.pdf`);
     } catch (error) {
-        if (error.message.includes('not found') || error.message.includes('Access denied')) {
+        if (error.message.includes('not found') || error.message.toLowerCase().includes('access denied')) {
             return res.status(403).json({ error: error.message });
         }
         res.status(500).json({ error: 'Internal server error' });

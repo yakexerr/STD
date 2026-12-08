@@ -1,4 +1,5 @@
 module.exports = {
+    roots: ['<rootDir>/tests'],
     testEnvironment: 'node',
     moduleDirectories: ['node_modules', '<rootDir>/server/node_modules'],
     moduleNameMapper: {
