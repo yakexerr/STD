@@ -178,6 +178,11 @@ class ConsensusService {
     }
 
     handleCommit(block) {
+        // if (this.nodeId === 'node2') {
+        //     console.log(`[TEST] ⚠️ Нода node2 ИГНОРИРУЕТ команду commit для блока #${block.index} (симуляция потери связи)`);
+        //     return;
+        // } // Для теста автосинхронизации
+
         if (this.blockchain.getLatestBlock().hash === block.hash) return;
 
         try {

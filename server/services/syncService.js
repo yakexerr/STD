@@ -11,6 +11,7 @@ class SyncService {
         this.peers = config.PEERS;
         this.votes = [];
         this.isSynced = false;
+        this.syncInterval = null;
     }
 
     async startSync() {
@@ -37,13 +38,25 @@ class SyncService {
             }
             this.isSynced = true;
             console.log(`[sync] Node is now fully synced and ready to vote.`);
+            this.startPeriodicSync();
         }
     }
 
-    // НОВЫЙ МЕТОД: Скачивание недостающих блоков у Лидера
+    startPeriodicSync() {
+        if (this.syncInterval) clearInterval(this.syncInterval);
+
+        console.log(`[sync] Starting periodic sync every 60 seconds...`);
+        
+        this.syncInterval = setInterval(async () => {
+            // Чтобы не засорять логи, выводим сообщение только если реально были скачаны блоки
+            // Сам метод pullFromLeader будет молчать, если нода уже синхронизирована
+            await this.pullFromLeader();
+        }, 60000); // 60000 мс = 1 минута
+    }
+
+    // Скачивание недостающих блоков у Лидера
     async pullFromLeader() {
         try {
-            console.log(`[sync] Checking leader (${this.leaderUrl}) for new blocks...`);
             const infoRes = await axios.get(`${this.leaderUrl}/api/node/info`, { 
                 timeout: config.P2P_TIMEOUT_MS, 
                 headers: { 'x-network-token': config.NETWORK_TOKEN } 
@@ -68,15 +81,17 @@ class SyncService {
                         if (result.accepted) applied++;
                     } catch (e) {
                         console.error(`[sync] Failed to apply block #${block.index}:`, e.message);
-                        break; // Если один блок не применился, дальше нет смысла качать
+                        break; 
                     }
                 }
-                console.log(`[sync] Successfully pulled ${applied} blocks. New height: ${this.blockchain.getChainLength()}`);
-            } else {
-                console.log(`[sync] Node is up to date with leader.`);
-            }
+                if (applied > 0) {
+                    console.log(`[sync] Successfully pulled ${applied} blocks. New height: ${this.blockchain.getChainLength()}`);
+                }
+            } 
+            // Если мы на одном уровне или впереди, ничего не пишем, чтобы не спамить лог каждую минуту.
         } catch (err) {
-            console.error(`[sync] Failed to pull from leader: ${err.message}`);
+            // Если Лидер выключен, просто пишем предупреждение
+            console.warn(`[sync] Periodic check failed: Leader is unreachable (${err.message})`);
         }
     }
 
