@@ -10,15 +10,19 @@ class SyncService {
         this.leaderUrl = config.LEADER_URL;
         this.peers = config.PEERS;
         this.votes = [];
+        this.isSynced = false;
     }
 
     async startSync() {
         if (this.role === 'leader') {
+            this.isSynced = true; 
             this.votes.push(this.getMyVote());
-            // Ждем 3 секунды, чтобы собрать голоса от остальных нод
             setTimeout(() => this.resolveVotes(), 3000); 
         } else {
-            // Отправляем голос только если у нас больше 1 блока (не новые ноды)
+            // 1. Сначала СТЯГИВАЕМ блоки с лидера, если мы отстаем
+            await this.pullFromLeader();
+
+            // 2. Затем отправляем голос (как и было)
             if (this.blockchain.getChainLength() > 1) {
                 const vote = this.getMyVote();
                 try {
@@ -31,6 +35,48 @@ class SyncService {
                     console.log(`[sync] Failed to send vote to leader: ${err.message}`);
                 }
             }
+            this.isSynced = true;
+            console.log(`[sync] Node is now fully synced and ready to vote.`);
+        }
+    }
+
+    // НОВЫЙ МЕТОД: Скачивание недостающих блоков у Лидера
+    async pullFromLeader() {
+        try {
+            console.log(`[sync] Checking leader (${this.leaderUrl}) for new blocks...`);
+            const infoRes = await axios.get(`${this.leaderUrl}/api/node/info`, { 
+                timeout: config.P2P_TIMEOUT_MS, 
+                headers: { 'x-network-token': config.NETWORK_TOKEN } 
+            });
+            
+            const leaderHeight = infoRes.data.chainLength;
+            const myHeight = this.blockchain.getChainLength();
+
+            if (leaderHeight > myHeight) {
+                console.log(`[sync] Leader is ahead (${leaderHeight} vs ${myHeight}). Pulling blocks...`);
+                
+                const blocksRes = await axios.get(`${this.leaderUrl}/api/node/blocks?fromIndex=${myHeight}&limit=100`, { 
+                    timeout: config.P2P_TIMEOUT_MS, 
+                    headers: { 'x-network-token': config.NETWORK_TOKEN } 
+                });
+                
+                const blocks = blocksRes.data.blocks;
+                let applied = 0;
+                for (const block of blocks) {
+                    try {
+                        const result = this.blockchain.addExternalBlock(block);
+                        if (result.accepted) applied++;
+                    } catch (e) {
+                        console.error(`[sync] Failed to apply block #${block.index}:`, e.message);
+                        break; // Если один блок не применился, дальше нет смысла качать
+                    }
+                }
+                console.log(`[sync] Successfully pulled ${applied} blocks. New height: ${this.blockchain.getChainLength()}`);
+            } else {
+                console.log(`[sync] Node is up to date with leader.`);
+            }
+        } catch (err) {
+            console.error(`[sync] Failed to pull from leader: ${err.message}`);
         }
     }
 

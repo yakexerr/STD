@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, execSync } = require('child_process'); // <--- ДОБАВЛЕН execSync
 
 const ROOT = path.join(__dirname, '..'); 
 const DATA_DIR = path.join(ROOT, 'data');
@@ -17,12 +17,12 @@ function buildNodeConfigs(nodesCount) {
   for (let i = 1; i <= nodesCount; i++) {
     const nodeId = `node-${i}`;
     const envNodeId = `node${i}`; 
-    const port = 6000 + i; // 6001, 6002, 6003...
+    const port = 6000 + i; 
     const isLeader = i === 1;
 
-    ensureDir(path.join(DATA_DIR, nodeId));
+    const nodeDir = path.join(DATA_DIR, nodeId);
+    ensureDir(nodeDir);
 
-    // Блокчейн-файл (относительно корня)
     const chainFileRelative = `data/${envNodeId}.json`;
     const chainFileAbsolute = path.join(ROOT, chainFileRelative);
 
@@ -30,6 +30,18 @@ function buildNodeConfigs(nodesCount) {
       const peerPort = 6000 + (j + 1);
       return peerPort === port ? null : `http://localhost:${peerPort}`;
     }).filter(Boolean);
+
+    // --- ГЕНЕРИРУЕМ CONFIG.JSON ---
+    const configJson = {
+      nodeId: nodeId,
+      role: isLeader ? 'leader' : 'validator',
+      port: port,
+      quorum: quorum,
+      nodes: isLeader ? peers.map((url, idx) => ({ id: `node-${idx + 2}`, url })) : undefined,
+      leaderUrl: !isLeader ? `http://localhost:6001` : undefined
+    };
+    fs.writeFileSync(path.join(nodeDir, 'config.json'), JSON.stringify(configJson, null, 2), 'utf8');
+    // ------------------------------
 
     console.log(`[DEBUG] Запускаю ${nodeId} на порту: ${port}`);
     const envVars = {
@@ -61,10 +73,23 @@ function spawnProcess(name, command, args, options = {}) {
 }
 
 function shutdown() {
+  console.log('\n[start] stopping all services...');
+  
   for (const { child } of children) {
     if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/f', '/t'], { stdio: 'ignore' });
     else try { child.kill('SIGTERM'); } catch (_) {}
   }
+
+  if (process.platform === 'win32') {
+    for (let port = 6001; port <= 6010; port++) {
+        try {
+            const stdout = execSync(`netstat -ano | findstr :${port}`).toString();
+            const pids = new Set(stdout.trim().split('\n').map(line => line.trim().split(/\s+/).pop()).filter(pid => pid && pid !== '0'));
+            pids.forEach(pid => execSync(`taskkill /F /PID ${pid}`, { stdio: 'ignore' }));
+        } catch (e) {} // Игнорируем, если порт пуст
+    }
+  }
+
   setTimeout(() => process.exit(0), 1000);
 }
 

@@ -34,7 +34,7 @@ class ConsensusService {
     }
 
     // --- ЛОГИКА ЛИДЕРА ---
-        async initiateConsensus(type, data) {
+    async initiateConsensus(type, data) {
         if (this.role !== 'leader') throw new Error('Only leader can initiate consensus');
         
         const latest = this.blockchain.getLatestBlock();
@@ -48,7 +48,7 @@ class ConsensusService {
         );
         const candidate = candidateBlock.toJSON();
 
-        // --- НОВАЯ ПРОВЕРКА 1: Бизнес-логика до начала голосования ---
+        // Бизнес-логика до начала голосования
         try {
             if (type === 'ISSUE') {
                 for (const b of this.blockchain.chain) {
@@ -68,7 +68,6 @@ class ConsensusService {
         } catch (err) {
             throw new Error(err.message); // Пробрасываем ошибку в documentService для ROLLBACK
         }
-        // -------------------------------------------------------------
 
         this.savePendingState({ candidateBlock: candidate, votes: [this.nodeId], status: 'proposed' });
 
@@ -93,7 +92,7 @@ class ConsensusService {
         if (this.pendingState.votes.length >= this.quorum) {
             console.log(`[consensus] Quorum reached (${this.pendingState.votes.length}/${this.quorum}). Committing...`);
             
-            // --- НОВАЯ ПРОВЕРКА 2: Если добавление упало, чистим pending у всех ---
+            // Если добавление упало, чистим pending у всех
             try {
                 this.blockchain.addExternalBlock(candidate);
             } catch (err) {
@@ -106,7 +105,6 @@ class ConsensusService {
                 this.clearPendingState();
                 throw err; // Пробрасываем ошибку наверх
             }
-            // -------------------------------------------------------------------
 
             this.peers.forEach(peer => {
                 axios.post(`${peer}/api/internal/consensus/commit`, { block: candidate }, {
@@ -139,7 +137,11 @@ class ConsensusService {
                 throw new Error(`My local chain is tampered: ${integrity.error.reason}`);
             }
 
-            // --- НОВАЯ ПРОВЕРКА: Бизнес-правила ---
+            if (this.syncService && !this.syncService.isSynced) {
+                return { approved: false, reason: 'Node is currently syncing, rejecting proposal' };
+            }
+
+            // Бизнес-правила 
             if (block.type === 'ISSUE') {
                 for (const b of this.blockchain.chain) {
                     if (b.type === 'ISSUE' && (b.data.documentHash === block.data.documentHash || b.data.documentId === block.data.documentId)) {

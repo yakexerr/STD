@@ -15,7 +15,7 @@ router.post('/issue', upload.single('document'), authenticateToken, requireRole(
         if (!holderEmail) return res.status(400).json({ error: 'Holder email is required' });
 
         const blockchain = req.app.get('blockchain');
-        const consensusService = req.app.get('consensusService'); // <-- Берем сервис консенсуса
+        const consensusService = req.app.get('consensusService'); // Берем сервис консенсуса
 
         const result = await documentService.issueDocument(
             blockchain, consensusService, req.user.id, type, holderEmail, req.file

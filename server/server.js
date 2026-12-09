@@ -40,6 +40,7 @@ const consensusService = new ConsensusService(blockchain);
 app.set('consensusService', consensusService); 
 const syncService = new SyncService(blockchain);
 app.use('/api/internal/sync', syncRoutes(syncService, blockchain));
+consensusService.syncService = syncService;
 
 // Подключаем роуты
 app.use('/api/internal/consensus', consensusRoutes(consensusService));
@@ -59,7 +60,7 @@ app.get('/api/status', async (req, res) => {
 
 // --- ЕДИНСТВЕННЫЙ ЗАПУСК СЕРВЕРА И СИНХРОНИЗАЦИЯ ---
 const server = app.listen(config.PORT, () => {
-    console.log(`[${config.NODE_ID}] Server is running on port ${config.PORT} as ${config.ROLE}`);
+    console.log(`\n[${config.NODE_ID}] Server is running on port ${config.PORT} as ${config.ROLE}`);
     
    // --- ЗАПУСК НОВОЙ СИНХРОНИЗАЦИИ ПО ТЗ ---
     setTimeout(() => {

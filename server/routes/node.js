@@ -1,6 +1,8 @@
 'use strict';
 
 const express = require('express');
+const fs = require('fs'); 
+const path = require('path'); 
 const config = require('../config');
 
 const router = express.Router();
@@ -104,6 +106,99 @@ router.get('/blocks/:index', (req, res) => {
     res.status(200).json({
         block: blockchain.chain[index].toJSON()
     });
+});
+
+router.post('/add-peer', (req, res) => {
+    if (config.ROLE !== 'leader') {
+        return res.status(403).json({ error: 'Only leader can accept new peers' });
+    }
+
+    const { id, url } = req.body;
+    if (!id || !url) return res.status(400).json({ error: 'id and url required' });
+
+    if (!config.PEERS.includes(url)) {
+        config.PEERS.push(url);
+    }
+
+    const totalNodes = config.PEERS.length + 1;
+    config.QUORUM = Math.floor(totalNodes / 2) + 1;
+
+    const consensusService = req.app.get('consensusService');
+    consensusService.peers = config.PEERS;
+    consensusService.quorum = config.QUORUM;
+
+    try {
+        const leaderFolder = config.NODE_ID.startsWith('node-') ? config.NODE_ID : `node-${config.NODE_ID.replace('node', '')}`;
+        const nodeDir = path.join(__dirname, '..', '..', 'data', leaderFolder);
+        const configFile = path.join(nodeDir, 'config.json');
+        
+        fs.mkdirSync(nodeDir, { recursive: true }); // Создаем папку, если нет
+        
+        let fileConfig = { nodeId: config.NODE_ID, role: 'leader', port: config.PORT, nodes: [], quorum: config.QUORUM };
+        if (fs.existsSync(configFile)) {
+            fileConfig = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+        }
+        
+        if (!fileConfig.nodes) fileConfig.nodes = [];
+        if (!fileConfig.nodes.find(n => n.id === id)) {
+            fileConfig.nodes.push({ id: id, url: url });
+            fileConfig.quorum = config.QUORUM;
+            fileConfig.port = config.PORT; // На всякий случай фиксируем порт лидера
+            fs.writeFileSync(configFile, JSON.stringify(fileConfig, null, 2), 'utf8');
+            console.log(`[leader] Saved new peer to ${configFile}`);
+        }
+    } catch (e) {
+        console.error('[leader] Failed to save config to file:', e.message);
+    }
+
+    console.log(`[leader] Added new peer ${id} (${url}). New quorum: ${config.QUORUM}`);
+    res.json({ success: true, quorum: config.QUORUM });
+});
+
+/**
+ * POST /api/node/remove-peer
+ * Динамически удаляет ноду из конфига Лидера и пересчитывает кворум.
+ */
+router.post('/remove-peer', (req, res) => {
+    if (config.ROLE !== 'leader') {
+        return res.status(403).json({ error: 'Only leader can remove peers' });
+    }
+
+    const { id, url } = req.body;
+    if (!url) return res.status(400).json({ error: 'url required' });
+
+    // 1. Удаляем пира из массива в памяти
+    config.PEERS = config.PEERS.filter(p => p !== url);
+
+    // 2. Пересчитываем кворум (Лидер всегда остается +1)
+    const totalNodes = config.PEERS.length + 1;
+    config.QUORUM = Math.floor(totalNodes / 2) + 1;
+
+    // 3. Обновляем объект ConsensusService в памяти
+    const consensusService = req.app.get('consensusService');
+    if (consensusService) {
+        consensusService.peers = config.PEERS;
+        consensusService.quorum = config.QUORUM;
+    }
+
+    // 4. Сохраняем в config.json
+    try {
+        const nodeDir = path.join(__dirname, '..', '..', 'data', 'node-1');
+        const configFile = path.join(nodeDir, 'config.json');
+        if (fs.existsSync(configFile)) {
+            const fileConfig = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+            if (fileConfig.nodes) {
+                fileConfig.nodes = fileConfig.nodes.filter(n => n.url !== url);
+                fileConfig.quorum = config.QUORUM;
+                fs.writeFileSync(configFile, JSON.stringify(fileConfig, null, 2), 'utf8');
+            }
+        }
+    } catch (e) {
+        console.error('[leader] Failed to save config to file:', e.message);
+    }
+
+    console.log(`[leader] Removed peer ${id} (${url}). New quorum: ${config.QUORUM}`);
+    res.json({ success: true, quorum: config.QUORUM });
 });
 
 module.exports = router;
