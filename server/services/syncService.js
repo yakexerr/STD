@@ -18,12 +18,11 @@ class SyncService {
         if (this.role === 'leader') {
             this.isSynced = true; 
             this.votes.push(this.getMyVote());
+            // Лидер ждет 3 секунды, чтобы собрать голоса от нод, и начинает подсчет
             setTimeout(() => this.resolveVotes(), 3000); 
         } else {
-            // 1. Сначала СТЯГИВАЕМ блоки с лидера, если мы отстаем
-            await this.pullFromLeader();
-
-            // 2. Затем отправляем голос (как и было)
+            // Ноды голосуют тем, что у них есть в памяти/на диске.
+            // Если у ноды больше 1 блока, она отправляет свой голос.
             if (this.blockchain.getChainLength() > 1) {
                 const vote = this.getMyVote();
                 try {
@@ -31,13 +30,19 @@ class SyncService {
                         timeout: config.P2P_TIMEOUT_MS,
                         headers: { 'x-network-token': config.NETWORK_TOKEN }
                     });
-                    console.log(`[sync] Vote sent. Fingerprint: ${vote.chainFingerprint.substring(0, 8)}...`);
+                    console.log(`[sync] Vote sent. Height: ${vote.height}, FP: ${vote.chainFingerprint.substring(0, 8)}...`);
                 } catch (err) {
                     console.log(`[sync] Failed to send vote to leader: ${err.message}`);
                 }
+            } else {
+                console.log(`[sync] New node (length 1), not voting. Waiting for leader sync.`);
             }
+
             this.isSynced = true;
-            console.log(`[sync] Node is now fully synced and ready to vote.`);
+            // Нода готова принимать блоки от лидера (ожидает broadcastWinningChain)
+            console.log(`[sync] Node is ready to vote and receive sync.`);
+            
+            // Автосинхронизация раз в минуту (на случай, если пропустила блоки)
             this.startPeriodicSync();
         }
     }
@@ -48,13 +53,11 @@ class SyncService {
         console.log(`[sync] Starting periodic sync every 60 seconds...`);
         
         this.syncInterval = setInterval(async () => {
-            // Чтобы не засорять логи, выводим сообщение только если реально были скачаны блоки
-            // Сам метод pullFromLeader будет молчать, если нода уже синхронизирована
             await this.pullFromLeader();
-        }, 60000); // 60000 мс = 1 минута
+        }, 60000);
     }
 
-    // Скачивание недостающих блоков у Лидера
+    // Этот метод теперь используется ТОЛЬКО для периодической синхронизации раз в минуту
     async pullFromLeader() {
         try {
             const infoRes = await axios.get(`${this.leaderUrl}/api/node/info`, { 
@@ -66,7 +69,7 @@ class SyncService {
             const myHeight = this.blockchain.getChainLength();
 
             if (leaderHeight > myHeight) {
-                console.log(`[sync] Leader is ahead (${leaderHeight} vs ${myHeight}). Pulling blocks...`);
+                console.log(`[sync] Periodic sync: Leader is ahead (${leaderHeight} vs ${myHeight}). Pulling...`);
                 
                 const blocksRes = await axios.get(`${this.leaderUrl}/api/node/blocks?fromIndex=${myHeight}&limit=100`, { 
                     timeout: config.P2P_TIMEOUT_MS, 
@@ -88,9 +91,8 @@ class SyncService {
                     console.log(`[sync] Successfully pulled ${applied} blocks. New height: ${this.blockchain.getChainLength()}`);
                 }
             } 
-            // Если мы на одном уровне или впереди, ничего не пишем, чтобы не спамить лог каждую минуту.
         } catch (err) {
-            // Если Лидер выключен, просто пишем предупреждение
+            // Если Лидер выключен, пишем только предупреждение
             console.warn(`[sync] Periodic check failed: Leader is unreachable (${err.message})`);
         }
     }
@@ -133,9 +135,11 @@ class SyncService {
         }
 
         const myFingerprint = this.blockchain.getChainFingerprint();
+        const myHeight = this.blockchain.getChainLength();
 
+        // Без кворума, просто большинство голосов
         if (winningFingerprint === myFingerprint) {
-            console.log(`[sync] Leader's chain won the vote (${maxVotes} votes). Broadcasting...`);
+            console.log(`[sync] Leader's chain won (${maxVotes} votes). Broadcasting...`);
             await this.broadcastWinningChain(this.blockchain.chain);
         } else {
             console.log(`[sync] Leader's chain lost. Winning FP: ${winningFingerprint.substring(0, 8)}... Fetching...`);
@@ -156,7 +160,7 @@ class SyncService {
             }
 
             if (fetchedChain) {
-                const success = this.blockchain.replaceChain(fetchedChain, true); // force = true
+                const success = this.blockchain.replaceChain(fetchedChain, true);
                 if (success) {
                     console.log(`[sync] Leader adopted new chain (length: ${this.blockchain.getChainLength()}). Broadcasting...`);
                     await this.broadcastWinningChain(this.blockchain.chain);
