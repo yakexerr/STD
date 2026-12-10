@@ -128,7 +128,13 @@ const api = {
          */
         getHistory: () => 
             apiInstance.get('/validation/history')
-    }
+
+    },
+    dashboard: {
+        getStatus: () => apiInstance.get('/dashboard/status'),
+        getBlocks: () => apiInstance.get('/dashboard/blocks'),
+        getEvents: () => apiInstance.get('/dashboard/events')
+    },
 };
 
 export default api;

@@ -143,6 +143,9 @@ export default function AccountPage() {
                     <button className="btn btn-secondary btn-header" onClick={() => navigate('/validation')}>
                         Проверить документ
                     </button>
+                    <button className="btn btn-secondary btn-header" onClick={() => navigate('/network')}>
+                        Сеть и Блоки
+                    </button>
                     <button className="btn btn-danger btn-header" onClick={handleLogout}>
                         Выйти
                     </button>
