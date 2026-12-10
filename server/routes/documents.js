@@ -5,6 +5,7 @@ const { authenticateToken, requireRole } = require('../middleware/auth');
 const upload = require('../middleware/upload');
 const documentService = require('../services/documentService');
 const config = require('../config');
+const eventService = require('../services/eventService'); 
 
 const router = express.Router();
 
@@ -32,24 +33,30 @@ router.post('/issue',
 
             // ====== ПЕРЕСЫЛКА ЛИДЕРУ ======
             if (config.ROLE !== 'leader') {
-                console.log(`[forward] Node ${config.NODE_ID} forwarding ISSUE request (user: ${req.user.email}) to leader ${config.LEADER_URL}`);
-                
-                const form = new FormData();
-                form.append('document', new Blob([req.file.buffer], { type: req.file.mimetype || 'application/pdf' }), req.file.originalname);
-                form.append('type', type);
-                form.append('holderEmail', holderEmail);
+                try {
+                    console.log(`[forward] Node ${config.NODE_ID} forwarding ISSUE request (user: ${req.user.email}) to leader ${config.LEADER_URL}`);
+                    
+                    const form = new FormData();
+                    form.append('document', new Blob([req.file.buffer], { type: req.file.mimetype || 'application/pdf' }), req.file.originalname);
+                    form.append('type', type);
+                    form.append('holderEmail', holderEmail);
 
-                const leaderRes = await fetch(`${config.LEADER_URL}/api/documents/issue`, {
-                    method: 'POST',
-                    headers: {
-                        'Authorization': req.headers.authorization || '',
-                        'x-forwarded-by': config.NODE_ID
-                    },
-                    body: form
-                });
+                    const leaderRes = await fetch(`${config.LEADER_URL}/api/documents/issue`, {
+                        method: 'POST',
+                        headers: {
+                            'Authorization': req.headers.authorization || '',
+                            'x-forwarded-by': config.NODE_ID
+                        },
+                        body: form
+                    });
 
-                const data = await leaderRes.json();
-                return res.status(leaderRes.status).json(data);
+                    const data = await leaderRes.json();
+                    return res.status(leaderRes.status).json(data);
+                } catch (fetchErr) {
+                    // Если Лидер выключен (ECONNREFUSED)
+                    eventService.log('ERROR', `Не удалось связаться с Лидером (${config.LEADER_URL}). Возможно, он выключен.`);
+                    return res.status(503).json({ error: 'Leader is unreachable' });
+                }
             }
             // ===============================
 
@@ -62,6 +69,9 @@ router.post('/issue',
             res.status(201).json(result);
         } catch (error) {
             console.error('ISSUE ERROR:', error.message);
+            if (error.message.includes('already exists')) {
+                eventService.log('WARNING', `Попытка добавить существующий документ.`);
+            }
             if (error.message.includes('not found') ||
                 error.message.includes('already exists') ||
                 error.message.includes('must have') ||

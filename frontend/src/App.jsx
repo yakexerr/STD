@@ -4,6 +4,8 @@ import AuthPage from './pages/AuthPage';
 import AccountPage from './pages/AccountPage';
 import ValidationPage from './pages/ValidationPage';
 import './App.css';
+import NetworkPage from './pages/NetworkPage';
+
 
 /**
  * Защищённый роут.
@@ -47,6 +49,7 @@ function AppRoutes() {
                 }
             />
             <Route path="/validation" element={<ValidationPage />} />
+            <Route path="/network" element={<NetworkPage />} />
         </Routes>
     );
 }

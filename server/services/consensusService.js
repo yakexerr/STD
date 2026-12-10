@@ -4,6 +4,7 @@ const path = require('path');
 const axios = require('axios');
 const config = require('../config');
 const { Block } = require('../../blockchain/blockchain');
+const eventService = require('./eventService');
 
 class ConsensusService {
     constructor(blockchain) {
@@ -97,6 +98,7 @@ class ConsensusService {
                 this.blockchain.addExternalBlock(candidate);
             } catch (err) {
                 console.error(`[consensus] Failed to add block locally: ${err.message}`);
+                eventService.log('ERROR', `Критическая ошибка: ${err.message}. Блок отменен.`);
                 this.peers.forEach(peer => {
                     axios.post(`${peer}/api/internal/consensus/abort`, { index: candidate.index }, {
                         timeout: config.P2P_TIMEOUT_MS, headers: { 'x-network-token': config.NETWORK_TOKEN }
@@ -173,6 +175,7 @@ class ConsensusService {
             return { approved: true };
         } catch (err) {
             console.log(`[consensus] Rejecting proposal: ${err.message}`);
+            eventService.log('WARNING', `Отклонен блок-кандидат: ${err.message}`);
             return { approved: false, reason: err.message };
         }
     }
